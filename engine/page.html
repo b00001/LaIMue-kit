@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8">
+<title>__NAME__</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffcf33,#2b2408);--ink:light-dark(#17150c,#fff4cf);--soft:light-dark(#fff0b8,#3d340f);--line:light-dark(#17150c,#8b7a3a);--pen:light-dark(#1d3fbb,#a9bcff);--on:light-dark(#fff,#141a33)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Anuphan,'Noto Sans Thai',system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:24px max(4vw,16px) 40px;display:grid;gap:20px 32px;grid-template:"h" "t" "p" "c" / minmax(0,1fr)}
+h1{grid-area:h;margin:0;font-size:34px;line-height:1.1;font-weight:600}
+h2{margin:0 0 6px;font-size:28px;line-height:1.15;font-weight:600}
+.t{grid-area:t}.p{grid-area:p}.c{grid-area:c;display:grid;gap:14px;align-content:start}
+@media(min-width:880px){main{grid-template:"h p" auto "t p" auto "c p" 1fr / minmax(0,360px) minmax(0,1fr)}}
+label{display:block;font-weight:500}
+textarea,select,input[type=text]{width:100%;font:inherit;color:var(--ink);background:var(--soft);border:1.5px solid var(--line);border-radius:6px;padding:10px 12px;margin-top:4px;min-height:44px}
+textarea{height:150px;resize:vertical}
+.r{display:grid;grid-template-columns:1fr auto;column-gap:10px}.r input{grid-column:1/3}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--pen)}
+output{font-variant-numeric:tabular-nums}
+button{font:inherit;font-weight:500;min-height:44px;padding:8px 16px;border-radius:6px;border:1.5px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+button.m{background:var(--pen);border-color:var(--pen);color:var(--on)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+.b{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#mood{display:grid;gap:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#sheet{display:block;width:100%;background:#fff;box-shadow:0 2px 0 #0003,0 14px 30px #0002;margin-bottom:14px}
+#msg{min-height:1.5em;margin:6px 0 0;font-size:15px}
+section{background:var(--soft)}
+section>div{max-width:1240px;margin:auto;padding:40px max(4vw,16px) 48px;display:grid;gap:24px 40px}
+@media(min-width:880px){section>div{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+section p{margin:0 0 14px;max-width:62ch}
+#one{width:100%;aspect-ratio:1;max-height:440px;display:block;background:#fff}
+#many{width:100%;height:96px;display:block;background:#fff}
+#eq{font:15px/1.7 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;white-space:pre;margin:14px 0;padding:12px 14px;border:1.5px solid var(--line);border-radius:6px}
+#ch{width:88px;text-align:center;font-size:22px;padding:4px}
+</style></head><body>
+<main>
+<h1>__NAME__</h1>
+<div class="t"><label for="text">ข้อความที่จะเขียน</label><textarea id="text" spellcheck="false"></textarea><p id="msg" role="status"></p></div>
+<div class="p"><canvas id="sheet" role="img" aria-label="กระดาษที่เขียนด้วยลายมือ"></canvas>
+<div class="b"><button class="m" id="play">ดูปากกาเขียน</button><button id="again">เขียนใหม่อีกแบบ</button>
+<span class="b" id="pager"><button id="prev" aria-label="หน้าก่อน">‹</button><span id="pg"></span><button id="next" aria-label="หน้าถัดไป">›</button></span>
+<span class="b" id="save" hidden><button id="pdf">บันทึก PDF</button><button id="png">PNG</button><button id="svg">SVG</button></span></div></div>
+<div class="c" id="ctl">
+<select id="mode" hidden><option value="real"></option></select>
+<label>อารมณ์ตอนเขียน<select id="vibe"><option value="normal">ปกติ</option><option value="care">ตั้งใจเขียน</option><option value="rush">งานรีบ (เรียวสูง โค้งแหลม ตัวติดกัน)</option><option value="press">ใส่อารมณ์ (กดปากกาแรง)</option><option value="sleepy">ง่วง</option><option value="shaky">มือสั่น</option><option value="own">ปรับเอง</option></select></label>
+<div id="mood"></div>
+<label>ปากกา<select id="nib"><option value="even">GoodNotes (เส้นหนาเท่ากัน)</option><option value="ball">ลูกลื่น (หนาบางตามแรง)</option></select></label>
+<div class="two"><label>กระดาษ<select id="paper"><option value="lined">มีเส้นบรรทัด</option><option value="grid">ตาราง</option><option value="plain">ขาวล้วน</option><option value="none">โปร่งใส (ไว้วางทับ)</option></select></label>
+<label>สีปากกา<select id="color"><option value="#1d3fbb">น้ำเงิน</option><option value="#000347">น้ำเงินเข้ม (แบบใน GoodNotes)</option><option value="#17181c">ดำ</option><option value="#c5202e">แดง</option><option value="#55565c">ดินสอ</option></select></label></div>
+</div></main>
+<section><div><div>
+<h2>สมการของแต่ละตัวอักษร</h2>
+<p>ปากกาหนึ่งเส้นคือผลบวกของคลื่นโคไซน์ เพิ่มจำนวนพจน์ทีละนิดจะเห็นเส้นค่อยๆ กลายเป็นตัวอักษร นี่คือเส้นที่ตั้งใจเขียน ส่วนรอยหมึกบนกระดาษมาจากการแก้สมการการเคลื่อนที่ของปากกาทีละ 2 มิลลิวินาที กด “ดูปากกาเขียน” เพื่อดู</p>
+<div class="b"><label for="ch">ตัวอักษร</label><input type="text" id="ch" maxlength="3" autocomplete="off"></div>
+<label class="r" style="margin-top:12px"><span>จำนวนพจน์ที่ใช้</span><output id="kv"></output><input type="range" id="k" min="1" max="70"></label>
+<div id="eq" tabindex="0"></div>
+<button id="copy">คัดลอกสมการเต็ม</button></div>
+<div><canvas id="one" role="img" aria-label="ตัวอักษรที่วาดจากสมการ"></canvas><div id="new" hidden><p style="margin:16px 0 6px" id="newt"></p><canvas id="many" role="img" aria-label="ตัวอย่างใหม่ที่โมเดลเขียน"></canvas></div></div></div></section>
+<script>__ENGINE__</script>
+<script>window.LAIMUE=__DATA__</script>
+<script>
+{
+const $=i=>document.getElementById(i),{Hand,runs,squeeze,styleFrom}=Handwriting,PW=210,PH=297;
+const st={text:'สวัสดี\nนี่คือลายมือของฉัน เขียนจากสมการทั้งหมด\nตัวเดียวกันเขียนกี่ครั้งก็ไม่ซ้ำ กกกก 2222 5555\nในกระเพาะอาหารมีกรด ถ้ามากเกินไปจะรู้สึกแสบท้อง\nยาลดกรดเป็นเบส เช่น NaOH และ Mg(OH)\n\nF = ma = 25 x 9.81 = 245.25 N\n(A + 3)/6 - 47 = 0\nน้ำใส ฟ้ากว้าง เพื่อนที่ดีอยู่ใกล้กัน',
+ paper:'lined',color:'#1d3fbb',mode:'real',nib:'even',vibe:'normal',loose:.3,rush:0,shake:.04,force:.5,sleepy:0,unity:.6,size:6,vary:.6,spacing:.88,join:.6,top:28,left:26,leading:8,pen:.65,fit:.08,seed:7,ch:'ส',k:8,stretch:1,lean:0,wordgap:1,twins:1,links:0,units:0,over:5,squeeze:.09,terms:260,indent:9,...window.LAIMUE.learned.like};
+const pc=v=>Math.round(v*100)+'%',VB={normal:[.3,.04,.5,0,0],care:[0,0,.6,0,0],rush:[.5,.05,.4,0,.95],sleepy:[.5,.08,.25,.85,0],shaky:[.3,.65,.5,0,0],press:[.75,.08,1,0,.15]},MK=['loose','shake','force','sleepy','rush'];
+const MD=[['loose','ความลวก',0,1,.05,pc],['rush','ความรีบ',0,1,.05,pc],['shake','มือสั่น',0,1,.02,pc],['force','แรงกด',0,1,.05,pc],['sleepy','ความง่วง',0,1,.05,pc],['unity','เอกภาพทั้งหน้า',0,.95,.05,pc],['join','ลากต่อ / รวมตัวอักษร',0,1,.05,pc]];
+const S=[['size','ขนาดตัว',4,18,.5,v=>v+' มม.'],['vary','ความไม่ซ้ำของแต่ละตัว',0,2,.05,v=>Math.round(v*100)+'%'],['spacing','ระยะห่างตัวอักษร',.7,1.2,.02,v=>Math.round(v*100)+'%'],['leading','ระยะบรรทัด',6,24,.1,v=>v.toFixed(1)+' มม.'],['top','บรรทัดแรกห่างจากขอบบน',12,80,.5,v=>v+' มม.'],['left','ขอบซ้าย',8,60,.5,v=>v+' มม.'],['pen','ความหนาปากกา',.4,1.8,.05,v=>hand?(v*hand.PEN*st.size/1000).toFixed(2)+' มม.':''],['fit','ตัวแคบ-กว้างตามปากกา',0,1,.05,v=>v?`กว้าง ${Math.round(squeeze(st.pen,v)*100)}%`:'ปิด']];
+const sl=(e,L)=>$(e).insertAdjacentHTML('beforeend',L.map(([i,n,a,b,s])=>`<label class="r"><span>${n}</span><output id="${i}-o"></output><input type="range" id="${i}" min="${a}" max="${b}" step="${s}"></label>`).join(''));sl('mood',MD);sl('ctl',S);S.push(...MD);
+let hand,real,learned,doc={pages:[[]]},page=0,anim=0;
+
+const opt=()=>({...st,real:st.mode=='real',style:st.mode=='real'?real:undefined,width:PW,height:PH,right:14,bottom:16});
+function rules(){ // paper lines: [x1,y1,x2,y2,colour]
+  const a=[];
+  if(st.paper=='lined'){for(let y=st.top;y<PH-8;y+=st.leading)a.push([0,y+.8,PW,y+.8,'#b9cdea']);a.push([st.left-5,0,st.left-5,PH,'#eda0a6'])}
+  if(st.paper=='grid'){for(let x=5;x<PW;x+=5)a.push([x,0,x,PH,'#d3deee']);for(let y=5;y<PH;y+=5)a.push([0,y,PW,y,'#d3deee'])}
+  return a}
+// light pressure leaves paler ink
+const ink=()=>{const m=Math.max(0,.5-st.force)*.55;return '#'+[1,3,5].map(i=>{const c=parseInt(st.color.slice(i,i+2),16);return Math.round(c+(255-c)*m).toString(16).padStart(2,'0')}).join('')};
+function paint(cv,strokes,scale,limit=1e9,back=true){
+  const g=cv.getContext('2d');cv.width=Math.round(PW*scale);cv.height=Math.round(PH*scale);g.scale(scale,scale);
+  if(back&&st.paper!='none'){g.fillStyle='#fff';g.fillRect(0,0,PW,PH)}
+  g.lineWidth=.18;for(const [a,b,c,d,k] of rules()){g.strokeStyle=k;g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()}
+  g.strokeStyle=ink();g.lineCap=g.lineJoin='round';
+  for(const u of strokes){g.lineWidth=u.w;if(limit<1e9&&u.p[0][3]>limit)break;g.beginPath();(limit<1e9?u.p.filter(p=>p[3]<=limit):u.p).forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke()}
+}
+const scr=()=>Math.min(8,$('sheet').clientWidth*(devicePixelRatio||1)/PW)||4;
+function show(){cancelAnimationFrame(anim);anim=0;$('play').textContent='ดูปากกาเขียน';page=Math.min(page,doc.pages.length-1);paint($('sheet'),runs(doc.pages[page]),scr());
+  $('pager').hidden=doc.pages.length<2;$('pg').textContent=`หน้า ${page+1} / ${doc.pages.length}`;$('prev').disabled=!page;$('next').disabled=page==doc.pages.length-1}
+function draw(){
+  for(const [i,,,,,f] of S)$(i+'-o').textContent=f(st[i]);
+  if(!hand)return;const o=opt();if(o.over>9)o.over=9;else o.squeeze=1e-6; // hurry only where the paper ends
+  doc=hand.write(st.text,{...o,indents:hand.indents(st.text,o)});show();
+  $('msg').textContent=doc.missing.length?'ยังไม่ได้เขียนตัวนี้ในใบเขียน จึงข้ามไป: '+doc.missing.join(' '):'';
+  try{localStorage.setItem('laimue '+document.title,JSON.stringify(st))}catch{}
+}
+$('play').onclick=()=>{if(anim)return show();const n=doc.times[page],u=runs(doc.pages[page]),rate=Math.max(1,n/40);let t0;$('play').textContent='หยุด';
+  $('sheet').scrollIntoView({block:'nearest'});
+  const f=t=>{t0??=t;const k=(t-t0)/1000*rate;if(k>=n)return show();paint($('sheet'),u,scr(),k);anim=requestAnimationFrame(f)};anim=requestAnimationFrame(f)};
+$('again').onclick=()=>{st.seed=Math.random()*1e9|0;draw()};
+$('prev').onclick=()=>{page--;show()};$('next').onclick=()=>{page++;show()};
+
+// equation view
+function letter(){
+  if(!hand)return;const c=[...st.ch].find(x=>hand.glyphs[x]?.s.length),g=c&&hand.glyphs[c];$('kv').textContent=st.k;
+  if(!g){$('eq').textContent='พิมพ์ตัวอักษรที่เขียนไว้ในใบเขียน';return}
+  const max=Math.max(...g.s.map(s=>s.x.length));$('k').max=max;$('kv').textContent=Math.min(st.k,max)+' / '+max;
+  const cv=$('one'),d=devicePixelRatio||1;cv.width=cv.clientWidth*d;cv.height=cv.clientHeight*d;const q=cv.getContext('2d');
+  const all=g.s.map(s=>hand.curve(s)),P=all.flat(),x0=Math.min(...P.map(p=>p[0])),x1=Math.max(...P.map(p=>p[0])),y0=Math.min(...P.map(p=>p[1])),y1=Math.max(...P.map(p=>p[1]));
+  const z=Math.min(cv.width/(x1-x0+260),cv.height/(y1-y0+260));q.translate(cv.width/2-(x0+x1)/2*z,cv.height/2+(y0+y1)/2*z);q.scale(z,-z);q.lineCap=q.lineJoin='round';
+  const go=(L,c)=>{q.strokeStyle=c;for(const u of runs(L,3)){q.lineWidth=u.w;q.beginPath();u.p.forEach((p,i)=>i?q.lineTo(p[0],p[1]):q.moveTo(p[0],p[1]));q.stroke()}};
+  go(all,'#e6e8ee');go(g.s.map(s=>hand.curve(s,st.k)),'#1d3fbb');
+  const L=hand.examples(c);$('new').hidden=!L;
+  if(L){$('newt').textContent=`ตัวใหม่ที่โมเดลเขียน จากตัวอย่างในใบเขียน ${L.toLocaleString()} ตัว`;const m=$('many');m.width=m.clientWidth*d;m.height=m.clientHeight*d;const g2=m.getContext('2d'),n=Math.max(4,Math.floor(m.clientWidth/64));g2.strokeStyle='#1d3fbb';g2.lineCap=g2.lineJoin='round';g2.lineWidth=2.4*d;
+    for(let i=0;i<n;i++){const S_=hand.sample(c,Handwriting.rng(i*7919+31),1).strokes,Q=S_.flat(),a=Math.min(...Q.map(p=>p[0])),b=Math.max(...Q.map(p=>p[0])),e=Math.min(...Q.map(p=>p[1])),f=Math.max(...Q.map(p=>p[1])),w=m.width/n,k=Math.min((w-18*d)/(b-a||1),(m.height-24*d)/(f-e||1));for(const s of S_){g2.beginPath();s.forEach((p,j)=>g2[j?'lineTo':'moveTo'](w*(i+.5)+(p[0]-(a+b)/2)*k,m.height/2-(p[1]-(e+f)/2)*k));g2.stroke()}}}
+  const s=g.s.reduce((a,b)=>b.n>a.n?b:a),f=(v)=>v.slice(0,Math.min(st.k,4)).map((a,i)=>(i?(a<0?' − ':' + '):a<0?'−':'')+Math.abs(a)+(i?` cos(${i>1?i:''}πt)`:'')).join('')+(st.k>4?' + …':'');
+  $('eq').textContent=`x(t) = ${f(s.x)}\ny(t) = ${f(s.y)}\n0 ≤ t ≤ 1`+(g.s.length>1?`   (เส้นที่ยาวสุดจาก ${g.s.length} เส้น)`:'')+`\n\nปากกาที่มีมวล m ถูกมือดึงตามเป้า r(τ)\nm·a = φ·m·r̈ + k(r − x) + c(ṙ − v) + F_สั่น + F_ง่วง + F_คลาดเคลื่อน\n\nเป้าเดินไปตามเส้นข้างบน เป็นช่วงๆ ทีละแรงผลัก\ns(τ) = Σ Dᵢ·Φ((ln(τ−τᵢ) − μ)/σ)   μ = −2.1   σ = 0.32`;
+  $('copy').onclick=async()=>{const w=v=>v.map((a,i)=>i?`${a<0?'-':'+'} ${Math.abs(a)}*cos(${i}*pi*t)`:a).join(' ');
+    try{await navigator.clipboard.writeText(g.s.map((s,i)=>`# ${c} เส้นที่ ${i+1}\nx(t) = ${w(s.x)}\ny(t) = ${w(s.y)}\nwidth(t) = ${w(s.w)}`).join('\n\n'));$('copy').textContent='คัดลอกแล้ว'}catch{$('copy').textContent='คัดลอกไม่ได้'}setTimeout(()=>$('copy').textContent='คัดลอกสมการเต็ม',1500)};
+}
+
+// files
+const rgb=h=>[1,3,5].map(i=>(parseInt(h.slice(i,i+2),16)/255).toFixed(3)).join(' ');
+function svg(){return `<svg xmlns="http://www.w3.org/2000/svg" width="${PW}mm" height="${PH}mm" viewBox="0 0 ${PW} ${PH}">`+(st.paper=='none'?'':`<rect width="${PW}" height="${PH}" fill="#fff"/>`)+rules().map(([a,b,c,d,k])=>`<path d="M${a} ${b}L${c} ${d}" stroke="${k}" stroke-width=".18"/>`).join('')+`<g fill="none" stroke="${ink()}" stroke-linecap="round" stroke-linejoin="round">`+runs(doc.pages[page]).map(u=>`<path stroke-width="${u.w.toFixed(2)}" d="M${u.p.map(p=>p[0].toFixed(2)+' '+p[1].toFixed(2)).join('L')}"/>`).join('')+'</g></svg>'}
+function pdf(){
+  const k=72/25.4,n=doc.pages.length,o=['<</Type/Catalog/Pages 2 0 R>>',`<</Type/Pages/Count ${n}/Kids[${doc.pages.map((_,i)=>`${3+2*i} 0 R`).join(' ')}]>>`],l=(p,i)=>`${p[0].toFixed(2)} ${p[1].toFixed(2)} ${i?'l':'m'}`;
+  for(const [i,pg] of doc.pages.entries()){
+    const c=`${k.toFixed(5)} 0 0 ${(-k).toFixed(5)} 0 ${(PH*k).toFixed(2)} cm 1 J 1 j .18 w\n`+rules().map(([a,b,c,d,h])=>`${rgb(h)} RG ${a} ${b} m ${c} ${d} l S`).join('\n')+`\n${rgb(ink())} RG\n`+runs(pg).map(u=>`${u.w.toFixed(2)} w ${u.p.map(l).join(' ')} S`).join('\n');
+    o.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${(PW*k).toFixed(2)} ${(PH*k).toFixed(2)}]/Resources<<>>/Contents ${4+2*i} 0 R>>`,`<</Length ${c.length}>>stream\n${c}\nendstream`)}
+  let s='%PDF-1.4\n';const at=o.map((b,i)=>{const p=s.length;s+=`${i+1} 0 obj${b}endobj\n`;return p}),x=s.length;
+  return s+`xref\n0 ${o.length+1}\n0000000000 65535 f \n`+at.map(p=>String(p).padStart(10,'0')+' 00000 n \n').join('')+`trailer<</Size ${o.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`}
+$('save').hidden=false;
+const save=(ext,data)=>{const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:{pdf:'application/pdf',svg:'image/svg+xml'}[ext]}));a.download=`handwriting${ext=='pdf'||doc.pages.length<2?'':'-'+(page+1)}.${ext}`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)};
+$('pdf').onclick=()=>save('pdf',pdf());$('svg').onclick=()=>save('svg',svg());
+$('png').onclick=()=>{const c=document.createElement('canvas');paint(c,runs(doc.pages[page]),300/25.4);c.toBlob(b=>save('png',b))};
+
+function start(d){
+  let old={};try{old=JSON.parse(localStorage.getItem('laimue '+document.title))||{}}catch{}
+  for(const o of [old,d||{}])for(const k in st)if(typeof o[k]==typeof st[k])st[k]=o[k];
+  if(VB[st.vibe])MK.forEach((k,i)=>st[k]=VB[st.vibe][i]);
+  $('vibe').value=st.vibe;$('vibe').onchange=e=>{st.vibe=e.target.value;if(VB[st.vibe])MK.forEach((k,i)=>$(k).value=st[k]=VB[st.vibe][i]);d1()};
+  const lazy=(f,t=0)=>()=>{clearTimeout(t);t=setTimeout(f,60)},d1=lazy(draw);
+  for(const i of ['text','mode','nib','paper','color',...S.map(s=>s[0])]){$(i).value=st[i];$(i).addEventListener('input',e=>{st[i]=typeof st[i]=='number'?+e.target.value:e.target.value;if(MK.includes(i))$('vibe').value=st.vibe='own';d1()})}
+  $('k').max=70;$('k').value=st.k;$('ch').value=st.ch;
+  $('k').oninput=e=>{st.k=+e.target.value;letter()};$('ch').oninput=e=>{st.ch=e.target.value;letter()};$('ch').onfocus=e=>e.target.select();
+  const {strokes,learned:l}=window.LAIMUE;learned=l;real=styleFrom(l.spread);hand=Hand(strokes,l);draw();letter();let w=0;new ResizeObserver(()=>{if(innerWidth!=w){w=innerWidth;if(!anim)show();letter()}}).observe(document.body);
+}
+start();
+}
+</script></body></html>

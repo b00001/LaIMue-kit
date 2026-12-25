@@ -1,0 +1,8 @@
+# your handwriting stays on your own machine
+build/
+filled*/
+*.pdf
+!template/*.pdf
+*.ttf
+*.skill
+__pycache__/

@@ -1,0 +1,7 @@
+numpy
+scipy
+pillow
+pymupdf
+scikit-image
+fonttools
+shapely
