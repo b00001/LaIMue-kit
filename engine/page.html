@@ -130,7 +130,7 @@ function pdf(){
   for(const [i,pg] of doc.pages.entries()){
     const c=`${k.toFixed(5)} 0 0 ${(-k).toFixed(5)} 0 ${(PH*k).toFixed(2)} cm 1 J 1 j .18 w\n`+rules().map(([a,b,c,d,h])=>`${rgb(h)} RG ${a} ${b} m ${c} ${d} l S`).join('\n')+`\n${rgb(ink())} RG\n`+runs(pg).map(u=>`${u.w.toFixed(2)} w ${u.p.map(l).join(' ')} S`).join('\n');
     o.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${(PW*k).toFixed(2)} ${(PH*k).toFixed(2)}]/Resources<<>>/Contents ${4+2*i} 0 R>>`,`<</Length ${c.length}>>stream\n${c}\nendstream`)}
-  let s='%PDF-1.4\n';const at=o.map((b,i)=>{const p=s.length;s+=`${i+1} 0 obj${b}endobj\n`;return p}),x=s.length;
+  let s='%PDF-1.4\n';const at=o.map((b,i)=>{const p=s.length;s+=`${i+1} 0 obj\n${b}\nendobj\n`;return p}),x=s.length;
   return s+`xref\n0 ${o.length+1}\n0000000000 65535 f \n`+at.map(p=>String(p).padStart(10,'0')+' 00000 n \n').join('')+`trailer<</Size ${o.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`}
 $('save').hidden=false;
 const save=(ext,data)=>{const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:{pdf:'application/pdf',svg:'image/svg+xml'}[ext]}));a.download=`handwriting${ext=='pdf'||doc.pages.length<2?'':'-'+(page+1)}.${ext}`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)};

@@ -58,8 +58,8 @@ be set per item. Letter size follows the line spacing and shrinks a little to fi
 
 Layout is done for you: a short answer goes in the middle of its blank,
 a paragraph starts a little way in, and lines are filled to the end, running a little past it
-(up to 7 mm); only where that would reach the edge of the paper are
-the last words hurried to fit. A line never ends inside a word
+(up to 7 mm); only where that would reach the edge of the paper or
+a printed frame are the last words hurried (more and more rush) to fit; writing never goes through a frame. A line never ends inside a word
 or between a number and its unit, and never starts with a joining word such as โดย or และ.
 Chemical names and foreign words get extra room from the Thai around them, with or without a space. So give
 each paragraph as one line of text, with no spaces for indenting or centring and no breaks of your

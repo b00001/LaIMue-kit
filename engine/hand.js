@@ -158,6 +158,19 @@
       return { strokes: st, adv: (box(st).x1 - 40 + (th ? learned.normal.gap * TH : EN.gap * LAT)) / 0.88 };
     }
 
+    // White between two letters. Optional: only when the data has `gaps`, quantiles of the gaps measured on
+    // the writer's own pages, in glyph units: inside a Thai word, where two words meet without a space, at a space, between small
+    // letters, capitals, digits. One middle value for all made a line too even and too short.
+    const GAPS = learned && learned.gaps, kindOf = c => isThai(c[0]) ? 't' : /[0-9.]/.test(c) ? 'd' : /[a-z]/.test(c[0]) ? 'l' : 'c';
+    const spread = (q, u) => { const x = Math.max(0, Math.min(q.length - 1.001, u * q.length - 0.5)), i = Math.floor(x); return q[i] + (x - i) * (q[i + 1] - q[i]); };
+    function white(a, b, start, u) {
+      const p = kindOf(a), q = kindOf(b);
+      if (p === 't' && q === 't') return spread(start ? GAPS.word : GAPS.th, /[เแโใไ]/.test(a) ? 0.75 * u : u); // a leading vowel stays by its consonant
+      if (p === 'd' && q === 'd') return spread(GAPS.digit, 0.85 * u) * (b === '.' ? 0.35 : 1);
+      if (p === 'l' && q === 'l') return spread(GAPS.low, u) + (/[aceo]/.test(a) && b === 'l' ? 0.3 * TH : 0); // an l close behind an o reads as a d: mol, nd
+      return spread(GAPS.cap, u) * (p === 'l' || q === 'l' ? 0.75 : 1);
+    }
+
     // Some groups are written in one go, but not every time.
     const JOINS = Object.keys(REAL).filter(c => c.length > 1).sort((a, b) => b.length - a.length);
     function gather(word, r, p) {
@@ -257,7 +270,17 @@
 
     const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('th', { granularity: 'word' }) : null;
     function words(line) {
-      const raw = seg ? [...seg.segment(line)].map(s => s.segment) : line.split(/( +)/);
+      const part = t => [...seg.segment(t)].map(s => s.segment), raw = seg ? part(line) : line.split(/( +)/);
+      // The word list trips over some verbs after การ and ความ: การเตรียม came out as การเต|รี|ยม. Cut after
+      // the prefix instead wherever that leaves fewer pieces.
+      if (seg) for (let i = 0; i < raw.length; i++) {
+        const m = raw[i].match(/^(การ|ความ)[ก-๎]+/); if (!m) continue;
+        for (let n = Math.min(4, raw.length - i); n > 1; n--) {
+          const run = raw.slice(i, i + n); if (!run.every(w => /^[ก-๎]+$/.test(w))) continue;
+          const alt = [m[1], ...part(run.join('').slice(m[1].length))]; if (alt.length < n || alt.length === n + 1 && /^[ก-ฮ]{2}$/.test(run[1])) { raw.splice(i, n, ...alt); break; }
+        }
+      }
+      for (let i = 1; i < raw.length; i++) if (/^รด/.test(raw[i]) && /.ก$/.test(raw[i - 1])) { raw[i - 1] = raw[i - 1].slice(0, -1); raw[i] = 'ก' + raw[i]; } // เป็นก|รด
       const out = [];
       for (const w of raw) { // keep closing marks and ๆ with the word before
         if (out.length && (/\/$/.test(out[out.length - 1]) && /\S/.test(w) || /^[)\]}\/.,!?:;ๆฯ%"'’”\u0e31\u0e33-\u0e3a\u0e47-\u0e4e]/.test(w)) && /\S/.test(out[out.length - 1])) out[out.length - 1] += w;
@@ -315,7 +338,7 @@
     // Returns pages of strokes in millimetres, y down.
     function write(text, o) {
       const S = o.style || NEAT, P = sitting(o, S), join = Math.min(0.97, (o.join ?? 0.5) * (1 + 0.9 * (o.rush || 0)) * (P.g < 0 ? 1 + P.g : 1)), v = o.vary * P.wild, sleepy = o.sleepy || 0, k = o.size / 1000, W = o.width - o.left - o.right;
-      const f = squeeze(o.pen, o.fit) * (o.stretch || 1), ink = PEN * o.pen;
+      const f = squeeze(o.pen, o.fit) * (o.stretch || 1), nib = o.nibmm ? o.nibmm / (PEN * k) : o.pen, ink = PEN * nib; // nibmm: the same pen, whatever the size of the letters
       const { t, missing } = clean(text), lines = [];
       let prev = null, before = '';
       let id = 0;
@@ -326,33 +349,36 @@
         for (const [wi, word] of all.entries()) {
           if (!line.length && !fresh && o.squeeze && !word.trim()) continue; // no line starts with the space of the one before
           fresh = false;
-          const cs = (o.real && JOINS.length ? gather(word, rng(mix(o.seed ^ 0x71, id)), join) : clusters(word)).map(c => {
+          const pieces = GAPS && o.real ? words(word) : [word];
+          const cs = pieces.flatMap((w_, j) => (o.real && JOINS.length ? gather(w_, rng(mix(o.seed ^ 0x71, id + 977 * j)), join) : clusters(w_)).map((c, i) => ({ ...c, start: !i }))).map(c => {
             const r = rng(mix(o.seed, id++)), after = prev && !prev.marks.length && !prev.am;
             const twin = o.twins !== 0 && after && prev.base === c.base && !prev.twin && LETTER.test(c.base), kin = after && KIN.includes(prev.base + c.base), copy = twin && !c.marks.length && !c.am;
             let flow = o.real && REAL.ก && after && !twin && FLOW.test(prev.base.slice(-1)) && FLOW.test(c.base[0]) && isThai(prev.base[0]) === isThai(c.base[0]) && prev.strokes.length === 1 && (prev.chain || 0) < 3 && r.u() < (o.tie ?? (HABIT.tie ?? 0.6) * join);
             const th = o.real && learned.real && (isThai(c.base[0]) || REAL[c.base]), L = o.real && !th && !c.marks.length && !c.am && sample(c.base, r, v, P);
-            const g = copy ? { strokes: prev.strokes, side: prev.side, adv: prev.nat, done: prev.done, thai: prev.thai } : L ? { ...L, side: sides(L.strokes), done: true } : th ? build(c, q => twin && q === c.base ? { strokes: prev.strokes, adv: prev.nat } : inst(q, r, P), r) : build(c), wd = keepWide(g.strokes, P), step = f * Math.max(60, (o.real && learned.normal && c.base === ' ' ? (learned.normal.word - learned.normal.gap) * TH / 0.88 * (o.wordgap || 1) : g.adv) * o.spacing + (c.base === ' ' ? 40 : S.gap) * v * (0.2 * P.a * P.n(3) + P.b * r.n()) * (1 + sleepy)) * P.wide;
-            let lead = 0;
+            const g = copy ? { strokes: prev.strokes, side: prev.side, adv: prev.nat, done: prev.done, thai: prev.thai } : L ? { ...L, side: sides(L.strokes), done: true } : th ? build(c, q => twin && q === c.base ? { strokes: prev.strokes, adv: prev.nat } : inst(q, r, P), r) : build(c), wd = keepWide(g.strokes, P), held = q => isThai(q[0]) ? learned.normal.gap * TH : EN.gap * LAT, free = GAPS && o.real, chance = () => 0.5 + (Math.min(1, Math.max(0, 0.5 + 0.5 * erf((P.a * P.n(3) * 0.35 + (1 - 0.06 * P.a) * r.n()) / 1.414))) - 0.5) * Math.min(1, v / 0.5), step = free && c.base === ' ' && prev ? f * Math.max(60, spread(prev.base !== ' ' && !isThai(before[0] || 'ก') ? GAPS.lowspace : GAPS.space, chance()) * (o.wordgap || 1) - held(before || 'ก')) * P.wide * (1 + 0.3 * sleepy * r.n()) : f * Math.max(60, (o.real && learned.normal && c.base === ' ' ? (learned.normal.word - learned.normal.gap) * TH / 0.88 * (o.wordgap || 1) : g.adv) * o.spacing + (c.base === ' ' ? 40 : free ? 0.3 * sleepy * S.gap : S.gap) * v * (0.2 * P.a * P.n(3) + P.b * r.n()) * (1 + sleepy)) * P.wide;
+            let lead = 0, more = 0;
+            if (free && prev && c.base !== ' ' && prev.base !== ' ' && prev.base !== '/') more = (white(prev.base.slice(-1), c.base[0], c.start, chance()) - held(prev.base)) * f * P.wide * o.spacing / 0.88;
             if (prev) {
+              const pstep = prev.step + more;
               // smallest gap between the two shapes, over all heights; a rushed hand closes it
               const want = ((o.real && REAL.ก ? 12 : 45) * f + ink) * (1 - P.rush) + P.rush * (0.85 * ink + 0.08 * S.gap * v * r.n());
               const point = '.:'.includes(c.base) && /^[0-9]/.test(prev.base) || '.:'.includes(prev.base) && /^[0-9]/.test(c.base);
               let need = -1e6;
-              for (let b = 0; b < 36; b++) need = Math.max(need, want + (point ? 48 : 0) - (prev.step + f * (wd * g.side.L[b] - prev.wd * prev.side.R[b])));
+              for (let b = 0; b < 36; b++) need = Math.max(need, want + (point ? 48 : 0) - (pstep + f * (wd * g.side.L[b] - prev.wd * prev.side.R[b])));
               if (flow) { // closer than usual, and only where the pen can move on forward
-                const close = Math.max(need - want + ink * (isThai(c.base[0]) ? 1.9 : 0.8), -0.8 * prev.step), e = prev.strokes[0], q = g.strokes[0];
-                const ahead = prev.step + close + f * wd * q[0][0] - f * prev.wd * e[e.length - 1][0];
+                const close = Math.max(need - want + ink * (isThai(c.base[0]) ? 1.9 : 0.8), -0.8 * pstep), e = prev.strokes[0], q = g.strokes[0];
+                const ahead = pstep + close + f * wd * q[0][0] - f * prev.wd * e[e.length - 1][0];
                 flow = ahead > 25 && ahead < 0.75 * TH; if (flow) lead = close;
               }
               if (flow) ;
-              else if (twin || kin) lead = Math.max(need - want + ink + 35 * f, -0.8 * prev.step);
-              else lead = need > 0 ? need : need > -1e5 ? Math.max(P.rush * need, -0.8 * prev.step) : 0;
+              else if ((twin || kin) && !free) lead = Math.max(need - want + ink + 35 * f, -0.8 * pstep);
+              else lead = need > 0 ? need : need > -1e5 ? Math.max(P.rush * need, -0.8 * pstep) : 0;
               // The next letter tucks in under a flag (โ ไ ซ /): inside a word the white between two
               // letters stays under a third of the letter size, as on the real pages.
-              const white = want - need, most = (230 + 80 * r.u()) * f;
-              if (o.real && REAL.ก && !flow && need > -1e5 && white + lead > most && prev.base !== ' ' && c.base !== ' ') lead = Math.max(most - white, -0.6 * prev.step);
+              const air = want - need, most = Math.max((230 + 80 * r.u()) * f, free ? more + (held(prev.base) + 90) * f : 0);
+              if (o.real && REAL.ก && !flow && need > -1e5 && air + lead > most && prev.base !== ' ' && c.base !== ' ') lead = Math.max(most - air, -0.6 * pstep);
             }
-            lead = Math.min(lead, 260);
+            lead = Math.min(lead, 260) + more;
             // Room around a foreign word or a formula in Thai text, typed with a space or without one.
             if (o.terms && prev && c.base !== ' ') {
               const a = prev.base === ' ' ? before : prev.base, lat = q => /^[A-Za-z]/.test(q), th = q => isThai(q[0]);
@@ -369,6 +395,13 @@
           // o.squeeze says how much hurry may win back where the paper itself ends.
           const last = wi === all.length - 1, edge = W + (last ? o.overLast || o.over || 0 : o.over || 0);
           if (line.length && o.squeeze && cs.every(c => c.space)) { cs.forEach(push); continue; }
+          // The last line there is (o.rows): nothing can go on to a next one, so all of the rest is kept and fitted at once.
+          const end = o.rows && lines.length === o.rows - 1 && pi === t.split('\n').length - 1;
+          if (end) {
+            cs.forEach(push); line.edge = Math.max(line.edge || 0, edge);
+            if (last && w > edge) { const plan = w - edge < (o.squeeze || 0) * 1.4 * W && squeezed(line, w - edge, Math.min(0.95, 0.25 + 5 * o.squeeze)); if (plan) line.tight = plan; else lines.push([]); }
+            continue;
+          }
           if (line.length && w + ww > edge) {
             if (cs.every(c => c.space)) continue;
             if (w + ww - edge < (o.squeeze || 0) * (last || / /.test(word) ? 1.4 : 1) * W) {
@@ -389,7 +422,7 @@
         const p = Math.floor(i / per), y0 = o.top + (i % per) * o.leading, r = rng(mix(o.seed ^ 0x5bd1, i));
         const page = pages[p] || (pages[p] = []);
         let x = o.left + (line.x0 || 0) + r.n() * 0.6 * v, b = r.n() * S.base * v, tie = null, same = null, slope = (P.a * P.n(4) + P.b * r.n()) * S.drift * v, size = 0, sag = 0;
-        const first = page.length;
+        const first = page.length; let beside = null;
         for (const [ci, c] of line.entries()) {
           // Running out of paper: in more and more of a hurry.
           const { g: gq, q: nq, h: rushed } = line.tight ? line.tight[ci] : { g: 1, q: 1, h: 0 }, hurry = Math.min(0.95, P.rush + rushed), grow = 1 + 0.3 * rushed * (1 - P.rush), thin = 1 - 0.32 * rushed * (1 - P.rush);
@@ -401,12 +434,22 @@
           const z = k * Math.exp(size + 0.5 * P.a * S.size * v * P.n(6)), y = y0 - b * k + slope * (x - o.left) + sag;
           const body = c.copy && same ? again(same, c.r) : lean(c.done ? c.strokes : vary(c.strokes, c.r, c.thai ? v * 0.5 : v, S, P), P, c.wd);
           if (!c.copy || !same) {
-            if (hurry > 0) hasten(body, hurry);
-            if (nod > 0.15) droop(body, nod, c.r);
+            if (hurry > 0 && !/^[.:]$/.test(c.base)) hasten(body, hurry);
+            if (nod > 0.15 && !/^[.:]$/.test(c.base)) droop(body, nod, c.r);
           }
           same = body.map(s => s.map(p => p.slice()));
           const lsb = line.tight && body.length ? box(body).x0 : 0;
-          const put = body.map(s => s.map(([a, d, w]) => [x + c.lead * gq + (lsb * gq + (a - lsb) * nq) * z * f, y - d * z * grow, Math.max(0.05, w * z * o.pen * thin)]));
+          const put = body.map(s => s.map(([a, d, w]) => [x + c.lead * gq + (lsb * gq + (a - lsb) * nq) * z * f, y - d * z * grow, Math.max(0.05, w * z * nib * thin)]));
+          // A point stays a blot, clear of the figures beside it, in any mood: hurry flattens it and throws
+          // the tail of the figure before it out over it, after the spacing was worked out.
+          const dot = c.base === '.' || c.base === ':', near = line[ci - 1], number = near && (dot && /^[0-9]/.test(near.base) || (near.base === '.' || near.base === ':') && /^[0-9]/.test(c.base));
+          if (dot) for (const st of put) { const q = box([st]); if (Math.max(q.x1 - q.x0, q.y1 - q.y0) < 0.075 * o.size) { const cx = (q.x0 + q.x1) / 2, cy = (q.y0 + q.y1) / 2, a = Math.max(0.015 * o.size, 0.25 * PEN * nib * k); st.forEach((p, i) => { p[0] = cx + a * Math.cos(i / 7); p[1] = cy + a * Math.sin(i / 7); p[2] = Math.max(p[2], PEN * nib * k); }); st.blot = true; } }
+          if (number && beside) {
+            const clear = 0.05 * o.size + PEN * nib * k, pts = put.flat(), old = beside.flat(), [spot, other] = dot ? [pts, old] : [old, pts], q = box([spot]), level = other.filter(p => p[1] > q.y0 - 0.1 * o.size && p[1] < q.y1 + 0.1 * o.size);
+            const push = level.length ? dot ? Math.max(...level.map(p => p[0])) + clear - q.x0 : q.x1 + clear - Math.min(...level.map(p => p[0])) : 0;
+            if (push > 0) { for (const st of put) for (const p of st) p[0] += push; x += push; }
+          }
+          beside = put;
           for (const st of put) st.thin = thin;
           // No pen lift: the end of one letter leads straight into the next. Often the two merge,
           // the tail of the first and the lead-in of the second giving way to one line.
@@ -428,7 +471,7 @@
           if (max > lim && lim > from) for (const st of own) for (const p of st) if (p[0] > from) p[0] = from + (p[0] - from) * (lim - from) / (max - from);
         }
       });
-      const run = pages.map((p, i) => move(p, { ...o, line: PEN * o.pen * k }, P, rng(mix(o.seed ^ 0x3c6e, i))));
+      const run = pages.map((p, i) => move(p, { ...o, line: PEN * nib * k }, P, rng(mix(o.seed ^ 0x3c6e, i))));
       return { pages: run.length ? run.map(q => q.strokes) : [[]], times: run.length ? run.map(q => q.time) : [0], missing, lines: lines.length, tight: lines.filter(l => l.tight).length };
     }
     // A paragraph that runs over several lines starts a little way in; short lines and numbered items do not.
@@ -436,6 +479,7 @@
     return { write, chunks, indents, sample: (c, r, v, P) => REAL[c] ? inst(c, r, P) : sample(c, r, v, P), examples: c => REAL[c] ? REAL[c].length : LC[SAME[c] || c] ? LC[SAME[c] || c].n : 0, PEN, glyphs: G, curve, shape, build, clusters, clean };
   }
 
+  const erf = x => { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x < 0 ? -y : y; };
   const squeeze = (pen, fit = 0) => Math.min(1.45, Math.max(0.5, pen ** fit));
 
   // The same letter once more: about nine tenths alike.
@@ -511,7 +555,7 @@
       cut.push(n - 1);
       if (X.length) { // lifted: travel to the next stroke
         const x0 = X[X.length - 1], y0 = Y[Y.length - 1], d = Math.hypot(s[0][0] - x0, s[0][1] - y0), m = Math.round((0.075 + 0.035 * Math.log(1 + d)) * pace / DT);
-        const drag = d < 0.6 * size ? Math.round((0.008 + (0.034 * rush + 0.02 * sleepy) * r.u()) / DT) : 0, w0 = W[W.length - 1];
+        const drag = s.blot || strokes[id - 1] && strokes[id - 1].blot ? 0 : d < 0.6 * size ? Math.round((0.008 + (0.034 * rush + 0.02 * sleepy) * r.u()) / DT) : 0, w0 = W[W.length - 1];
         for (let i = 1; i <= m; i++) { const u = i / m, e = u * u * u * (10 - 15 * u + 6 * u * u); put(x0 + e * (s[0][0] - x0), y0 + e * (s[0][1] - y0), w0, i <= drag ? id - 1 : -1); }
       }
       const D = cut.slice(1).map((c, i) => L[c] - L[cut[i]]), T = D.length * step + 0.3 * pace; let j = 0;
@@ -545,6 +589,8 @@
       const v = Math.hypot(vx, vy), press = Math.min(1, 0.7 + 0.3 * h / rise) * Math.min(1, 0.3 + 0.7 * left / fall) * (1 + 0.09 * P.heat * Math.sin(0.4 * i * DT + ph[5]));
       out[q].push([x, y, Math.max(0.05, even ? o.line * load * (strokes[q].thin || 1) : W[i] * load * press * (1 + 0.35 * thin - thin * v / (v + v0))), i * DT]);
     }
+    // A point is set down and lifted: no trail to it or from it, and it keeps its place and roundness.
+    strokes.forEach((s, q) => { if (s.blot && out[q].length) { const w = Math.max(...out[q].map(p => p[2])), t = out[q][0][3]; out[q] = s.map(p => [p[0], p[1], w, t]); } });
     return { strokes: out.filter(q => q.length > 1), time: N * DT };
   }
   const api = { Hand, runs, squeeze, NEAT, styleFrom, rng };

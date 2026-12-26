@@ -18,6 +18,7 @@ WANDER = .04     # how far a line of writing wanders up and down, in letter size
 INDENT = LIKE.get('indent', 9)       # first line of a paragraph
 OVER, EDGE = LIKE.get('over', 7), 5       # how far writing may run past the end of a line; how close it may come to the edge of the paper
 SQUEEZE = LIKE.get('squeeze', .09)   # at the edge of the paper: how much of the line hurry may win back
+WALL = 1.2      # how close writing may come to a printed frame or to words after the line
 APART = 60       # the engine writes its lines this far apart, so each can be set on its own printed line
 MOODS = ['normal', 'care', 'rush', 'sleepy', 'shaky', 'press']
 
@@ -60,7 +61,7 @@ def pdf_bytes(pages):
         s = '\n'.join(c)
         objs += [f'<</Type/Page/Parent 2 0 R/MediaBox[0 0 {w * PT:.3f} {h * PT:.3f}]/Resources<<>>/Contents {4 + 2 * i} 0 R>>', f'<</Length {len(s)}>>stream\n{s}\nendstream']
     out, at = '%PDF-1.4\n', []
-    for n, o in enumerate(objs): at.append(len(out)); out += f'{n + 1} 0 obj{o}endobj\n'
+    for n, o in enumerate(objs): at.append(len(out)); out += f'{n + 1} 0 obj\n{o}\nendobj\n'
     x = len(out)
     return (out + f'xref\n0 {len(objs) + 1}\n0000000000 65535 f \n' + ''.join(f'{p:010d} 00000 n \n' for p in at) + f'trailer<</Size {len(objs) + 1}/Root 1 0 R>>\nstartxref\n{x}\n%%EOF').encode('latin1')
 
@@ -192,10 +193,24 @@ def settle(lines, rows, size, pitch, rnd):
     return [{'w': u['w'], 'p': [(round(a, 3), round(b, 3)) for a, b in u['p']]} for u in out]
 
 
-def past(free):
+def blocked(im, start, end, rows, size):
+    """Where the first thing printed between `start` and `end` stands beside these lines, in mm, or None: a frame
+    or a table rule in any colour, or words. A hand stops before them just as it stops at the edge of the paper."""
+    np = need('numpy'); a, b = max(0, int(start * 10)), min(im.shape[1], int(end * 10)); first = None
+    for x, y, _, slope, _ in rows:
+        y += slope * ((start + end) / 2 - x) if slope else 0
+        tall = im[max(0, int((y - 1.3 * size) * 10)):int((y + .5 * size) * 10), a:b]; band = im[max(0, int((y - .8 * size) * 10)):max(0, int((y - 1.2) * 10)), a:b]
+        if not tall.size or not band.size: continue
+        hit = np.flatnonzero(((tall < 225).mean(0) > .9) | ((band < 140).sum(0) >= 3))
+        if len(hit) and (first is None or hit[0] < first): first = int(hit[0])
+    return None if first is None else (a + first) / 10
+
+
+def past(free, wall=None, hard=1):
     """How a line may end when there are `free` mm of blank paper after it. It may run a little past its
-    end; only when the edge of the paper comes before that does the hand hurry to get the word in."""
-    room = free - EDGE; return dict(over=max(0, min(OVER, room)), overLast=max(0, min(1.6 * OVER, room)), squeeze=SQUEEZE if room < OVER else 1e-6)
+    end; only when the edge of the paper, or a printed frame `wall` mm on, comes before that does the hand
+    hurry (more and more rush) to get the word in; `hard`: no line is left to go on to, so hurry more."""
+    room = free - EDGE if wall is None else min(free - EDGE, wall - WALL); return dict(over=max(0, min(OVER, room)), overLast=max(0, min(1.6 * OVER, room)), squeeze=hard * SQUEEZE if room < OVER else 1e-6)
 
 
 def tell_missing(results):
@@ -335,16 +350,20 @@ def place(a):
                     rows.append((s['x'], e[0], e[1], e[2], True) if e else (s['x'], want, 0, 0, False))
             if s.get('skip') and not T: rows = rows[s['skip']:]; n -= s['skip']
             if n < 1: bad.append(f'{name}: no line is left after skipping'); break
+            if s.get('kind') not in ('lines', 'box'):       # chosen by eye: do not write through a frame
+                wall = blocked(view(s['page']), s['x'] + 12, s['x'] + s['width'], [(*r[:4], True) for r in rows], 5) if s['width'] > 14 else None
+                if wall and wall - WALL - s['x'] < s['width']: print(f'{name}: made narrower, {s["width"]:.0f} to {wall - WALL - s["x"]:.0f} mm, to stay clear of something printed there'); s['width'] = wall - WALL - s['x']
             T.append((s, pitch, rows, n))
         if len(T) < len(at): continue
         known_pitch = [t[1] for t in T if t[1]]; size = j.get('size') or min(max(6, SIZE), max(3.4, min(known_pitch, default=7) * min(.95, .987 * SIZE / LEADING))); done = None
         rows_all = sum(t[3] for t in T); short = rows_all == 1 and (T[0][0].get('inline') or T[0][0]['width'] < 90)
-        for z in [size * f for f in ((1,) if j.get('size') else (1, .92, .85, .78, .72))]:
+        for z, hard in [(size * f, h) for f in ((1,) if j.get('size') else (1, .92, .85, .78, .72)) for h in (1, 2)]:
             rest, parts, on = str(j['text']), [], bool(T[0][0].get('beside')) or len(T) > 1 and T[0][0]['x'] > T[1][0]['x'] + 5     # dots that start further in are the indent
             for m, (s, pitch, rows, n) in enumerate(T):
                 if not rest: break
-                W, H = sizes[s['page'] - 1]; last = m == len(T) - 1
-                r, = engine([dict(text=rest, mood=j.get('mood', a.mood), nib=a.nib, seed=seed + 7919 * i + m, width=W, height=APART * 5000, left=s['x'] + 1, right=max(0, W - s['x'] - s['width'] + 1), top=0, bottom=0, leading=APART, size=z, **(dict(over=0, squeeze=1e-6) if s.get('inline') or s.get('kind') == 'box' or s['width'] < 90 else past(W - s['x'] - s['width'])), on=on, indent=INDENT if rows_all > 2 and s['width'] > 90 else 0, **({} if last else {'room': n}))])
+                W, H = sizes[s['page'] - 1]; last = m == len(T) - 1; end = s['x'] + s['width']; gap = blocked(view(s['page']), end - 6, min(W, end + 1.6 * OVER + WALL), rows, z)
+                if gap: end = min(end, gap - WALL); gap -= end       # dots that run through a frame are only good up to it
+                r, = engine([dict(text=rest, mood=j.get('mood', a.mood), nib=a.nib, seed=seed + 7919 * i + m, width=W, height=APART * 5000, left=s['x'] + 1, right=max(0, W - end + 1), top=0, bottom=0, leading=APART, size=z, **(dict(over=0, squeeze=1e-6) if s.get('inline') or s.get('kind') == 'box' or s['width'] < 90 else past(W - end, gap, hard)), on=on, indent=INDENT if rows_all > 2 and s['width'] > 90 else 0, **({'rows': n} if last else {'room': n}))])
                 rest = r['rest']; on = not r['newline']; over = last and r['lines'] > n
                 if not over: r['pages'] = [settle(by_line(r['pages'][0], 0, r['lines']), rows, z, pitch or z * 8 / 6, random.Random(seed * 31 + i))]
                 if not over and r['lines'] == 1 and j.get('align', LIKE.get('align', 'center') if short else 'left') == 'center': r['pages'] = [centre(r['pages'][0], s['x'], s['width'], random.Random(seed + i))]
